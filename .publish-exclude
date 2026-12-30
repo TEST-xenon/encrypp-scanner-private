@@ -1,0 +1,21 @@
+# What `publish export` leaves out of the public repository.
+# One path per line; a trailing / means a whole folder. This file is never exported.
+CLAUDE.md
+docs/brain.md
+docs/BENCHMARKS.md
+docs/design/README.md
+docs/design/final-ui/INTEGRATION_PROMPT.md
+docs/design/final-ui/README.md
+docs/design/final-ui/SHA256SUMS.txt
+docs/design/final-ui/encrypp-cat.py
+docs/design/final-ui/reference-fragment.html
+docs/design/final-ui/reference.html
+
+# Words that must not appear anywhere in the exported text files (checked, case-insensitive).
+deny: claude
+deny: anthropic
+deny: codex
+
+# Private-only: the self-hosted runner workflow must never reach the public repository.
+.github/workflows/release.yml
+.github/workflows/runner-check.yml
