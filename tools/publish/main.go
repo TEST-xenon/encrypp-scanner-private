@@ -45,6 +45,7 @@ type config struct {
 	Rehearsal   bool   // throwaway keys and a preview project: address checks warn, not fail
 	GateFile    string // PUBLISH_GATE_FILE: release gate rules (default: the built-in gate_rules.json)
 	FrontendDir string // PUBLISH_FRONTEND_DIR: authored oss.encrypp.com assets from the separate frontend repository
+	EdgeDir     string // PUBLISH_EDGE_DIR: Cloudflare Worker template directory (default: ../backend/oss-build/edge)
 
 	// Where the files go (see deploy.go). Default: Cloudflare Pages.
 	Deployer      string   // PUBLISH_DEPLOYER: pages (default), worker or dir
@@ -65,7 +66,7 @@ func loadConfig(get func(string) string) (config, error) {
 		Hook: get("DISCORD_WEBHOOK_URL"), AlertHook: get("DISCORD_ALERTS_WEBHOOK_URL"),
 		Heartbeat: get("PUBLISH_HEARTBEAT_URL"), PublicRepo: get("PUBLIC_REPO_URL"),
 		Rehearsal: get("PUBLISH_REHEARSAL") == "1", MainRef: get("PUBLISH_MAIN_REF"), GateFile: get("PUBLISH_GATE_FILE"),
-		FrontendDir: get("PUBLISH_FRONTEND_DIR"),
+		FrontendDir: get("PUBLISH_FRONTEND_DIR"), EdgeDir: get("PUBLISH_EDGE_DIR"),
 	}
 	if c.Base == "" {
 		return c, errors.New("PUBLISH_BASE_URL is not set (for example https://oss.encrypp.com)")

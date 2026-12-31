@@ -41,7 +41,7 @@ func newDeployer(c config) (deployer, error) {
 	case "pages":
 		return pagesDeployer{project: c.Project}, nil
 	case "worker":
-		return workerDeployer{worker: c.WorkerName, zone: c.Zone, routes: c.Routes, prefix: c.StripPrefix}, nil
+		return workerDeployer{worker: c.WorkerName, zone: c.Zone, routes: c.Routes, prefix: c.StripPrefix, edgeDir: c.EdgeDir}, nil
 	case "dir":
 		return dirDeployer{target: c.DeployDir}, nil
 	}
@@ -78,13 +78,14 @@ func (p pagesDeployer) deploy(a *app, dir string) error {
 	return a.run(a.cfg.State, []string{"WRANGLER_HIDE_BANNER=true"}, "npx", pagesArgs(p.project, dir)...)
 }
 
-// ---- worker: a Cloudflare Worker with static assets (deploy/edge) ----
+// ---- worker: a Cloudflare Worker with static assets (backend/oss-build/edge) ----
 
 type workerDeployer struct {
-	worker string // the Worker's name
-	zone   string
-	routes []string
-	prefix string
+	worker  string // the Worker's name
+	zone    string
+	routes  []string
+	prefix  string
+	edgeDir string
 }
 
 func (workerDeployer) name() string { return "a Cloudflare Worker" }
@@ -101,7 +102,7 @@ func (w workerDeployer) check() error {
 	return nil
 }
 
-// edgeParams fill the template deploy/edge/wrangler.toml.
+// edgeParams fill the template edge/wrangler.toml.
 type edgeParams struct {
 	Name, Assets, Zone, Prefix string
 	Routes                     []string
@@ -129,9 +130,61 @@ func renderEdge(tmpl string, p edgeParams) (string, error) {
 	out := strings.NewReplacer("__NAME__", p.Name, "__ASSETS__", p.Assets, "__STRIP_PREFIX__", p.Prefix,
 		"__ROUTES__", strings.Join(routes, ", ")).Replace(tmpl)
 	if placeholder.MatchString(out) {
-		return "", errors.New("deploy/edge/wrangler.toml has a placeholder this tool does not know")
+		return "", errors.New("edge/wrangler.toml has a placeholder this tool does not know")
 	}
 	return out, nil
+}
+
+func resolveEdgeDir(root, configured string) (string, error) {
+	if configured != "" {
+		if info, err := os.Stat(configured); err == nil && info.IsDir() {
+			return configured, nil
+		}
+		return "", fmt.Errorf("PUBLISH_EDGE_DIR %q does not exist", configured)
+	}
+	candidates := []string{
+		filepath.Join(filepath.Dir(root), "backend", "oss-build", "edge"),
+		filepath.Join(root, "deploy", "edge"),
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && info.IsDir() {
+			return c, nil
+		}
+	}
+	return "", errors.New("edge Worker template directory not found (set PUBLISH_EDGE_DIR)")
+}
+
+func (w workerDeployer) prepare(root, stateDir, siteDir string) (string, error) {
+	edgeDir, err := resolveEdgeDir(root, w.edgeDir)
+	if err != nil {
+		return "", err
+	}
+	work := filepath.Join(stateDir, "edge")
+	if err := os.RemoveAll(work); err != nil {
+		return "", err
+	}
+	for _, n := range []string{"worker.js", "logic.js"} {
+		if err := copyFile(filepath.Join(edgeDir, n), filepath.Join(work, n)); err != nil {
+			return "", err
+		}
+	}
+	tmpl, err := os.ReadFile(filepath.Join(edgeDir, "wrangler.toml"))
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(siteDir)
+	if err != nil {
+		return "", err
+	}
+	cfg, err := renderEdge(string(tmpl), edgeParams{Name: w.worker, Assets: filepath.ToSlash(abs), Zone: w.zone, Prefix: w.prefix, Routes: w.routes})
+	if err != nil {
+		return "", err
+	}
+	conf := filepath.Join(work, "wrangler.toml")
+	if err := os.WriteFile(conf, []byte(cfg), 0o600); err != nil {
+		return "", err
+	}
+	return conf, nil
 }
 
 func (w workerDeployer) deploy(a *app, dir string) error {
@@ -139,29 +192,8 @@ func (w workerDeployer) deploy(a *app, dir string) error {
 	if err != nil {
 		return err
 	}
-	work := filepath.Join(a.cfg.State, "edge")
-	if err := os.RemoveAll(work); err != nil {
-		return err
-	}
-	for _, n := range []string{"worker.js", "logic.js"} {
-		if err := copyFile(filepath.Join(root, "deploy", "edge", n), filepath.Join(work, n)); err != nil {
-			return err
-		}
-	}
-	tmpl, err := os.ReadFile(filepath.Join(root, "deploy", "edge", "wrangler.toml"))
+	conf, err := w.prepare(root, a.cfg.State, dir)
 	if err != nil {
-		return err
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	cfg, err := renderEdge(string(tmpl), edgeParams{Name: w.worker, Assets: filepath.ToSlash(abs), Zone: w.zone, Prefix: w.prefix, Routes: w.routes})
-	if err != nil {
-		return err
-	}
-	conf := filepath.Join(work, "wrangler.toml")
-	if err := os.WriteFile(conf, []byte(cfg), 0o600); err != nil {
 		return err
 	}
 	return a.run(a.cfg.State, []string{"WRANGLER_HIDE_BANNER=true"}, "npx", workerArgs(conf)...)

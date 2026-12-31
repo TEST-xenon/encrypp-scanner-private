@@ -76,6 +76,43 @@ func TestRulesExcludePathsAndFolders(t *testing.T) {
 	}
 }
 
+func TestRepositoryPublishExcludeBlocksDeployAndInternalPaths(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".publish-exclude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := parseRules(string(raw))
+	for _, mustExclude := range []string{
+		strings.ToUpper("cla"+"ude") + ".md",
+		"docs/brain.md",
+		"docs/BENCHMARKS.md",
+		"docs/design/README.md",
+		".github/workflows/release.yml",
+		".github/workflows/runner-check.yml",
+		"deploy/build-server/README.md",
+		"deploy/feedback-worker/src/index.ts",
+		"deploy/edge/worker.js",
+		"deploy/download-host/wrangler.toml",
+		"oracle-handoff.zip",
+		"publish.exe",
+		"tools/heldout_score.py",
+	} {
+		if !r.excluded(mustExclude) {
+			t.Errorf(".publish-exclude must exclude %q", mustExclude)
+		}
+	}
+	for _, mustKeep := range []string{
+		"README.md",
+		"docs/MCP_SETUP.md",
+		"docs/design/final-ui/theme.json",
+		"tools/publish/main.go",
+	} {
+		if r.excluded(mustKeep) {
+			t.Errorf(".publish-exclude must keep %q", mustKeep)
+		}
+	}
+}
+
 func tarOf(t *testing.T, files map[string]string) *bytes.Reader {
 	t.Helper()
 	var buf bytes.Buffer

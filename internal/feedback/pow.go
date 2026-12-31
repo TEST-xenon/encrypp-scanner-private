@@ -23,7 +23,7 @@ import (
 // has at least <bits> leading zero bits, <bits> is at least the server minimum
 // and the timestamp is within the server's clock-skew window. The token holds
 // no information about the user; it is derived from the body and the clock.
-// The Worker implements the same check in deploy/feedback-worker/src/logic.ts;
+// The Worker implements the same check in TEST-xenon/backend/feedback-worker/src/logic.ts;
 // a shared test vector in both test suites keeps them in step.
 const (
 	PoWHeader        = "X-Encryp-PoW"

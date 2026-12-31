@@ -16,6 +16,18 @@ deny: claude
 deny: anthropic
 deny: codex
 
-# Private-only: the self-hosted runner workflow must never reach the public repository.
+# Private-only / infrastructure / local artifacts (defense in depth).
 .github/workflows/release.yml
 .github/workflows/runner-check.yml
+deploy/
+oracle-handoff/
+oracle-handoff.zip
+oracle-handoff.zip.enc
+publish.exe
+tools/fetch_real_repos.sh
+tools/heldout_freeze.py
+tools/heldout_score.py
+tools/heldout_select.py
+tools/real_repo_report.py
+tools/test_heldout_score.py
+tools/unmodeled_hist.py

@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Limits shared with the Worker (deploy/feedback-worker/src/logic.ts).
+// Limits shared with the Worker (TEST-xenon/backend/feedback-worker/src/logic.ts).
 const (
 	// MaxBodyBytes is the largest request body the client will build. The
 	// Worker rejects anything larger. 1000 code points encode to at most 6000

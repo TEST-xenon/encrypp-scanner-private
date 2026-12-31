@@ -1,0 +1,38 @@
+name: repository-boundary
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tracked-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Keep maintainer and hosting files out of the public scanner repository
+        run: |
+          python - <<'PY'
+          import subprocess
+
+          paths = set(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0"))
+          forbidden_files = {
+              "CLAUDE.md", "docs/brain.md", "docs/BENCHMARKS.md",
+              ".github/workflows/release.yml", ".github/workflows/runner-check.yml",
+              "tools/fetch_real_repos.sh", "tools/heldout_freeze.py",
+              "tools/heldout_score.py", "tools/heldout_select.py",
+              "tools/real_repo_report.py", "tools/test_heldout_score.py",
+              "tools/unmodeled_hist.py",
+          }
+          forbidden_prefixes = ("deploy/", "docs/design/")
+          allowed_design = "docs/design/final-ui/theme.json"
+          bad = sorted(p for p in paths if p in forbidden_files or
+                       (p.startswith(forbidden_prefixes) and p != allowed_design))
+          if bad:
+              print("Forbidden tracked paths:\n" + "\n".join(bad))
+              raise SystemExit(1)
+          print("Repository boundary check passed")
+          PY

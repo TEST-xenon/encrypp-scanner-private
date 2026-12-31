@@ -83,7 +83,7 @@ GitHub Discussions page instead, which has GitHub's own privacy terms.
 
 ## What the service stores
 
-The Worker (source in `deploy/feedback-worker/`) keeps four small tables in a
+The Worker (source in `TEST-xenon/backend/feedback-worker/`) keeps four small tables in a
 Cloudflare D1 database:
 
 | Table | Content | Kept |

@@ -106,9 +106,14 @@ func TestConfigDerivesTheWorkerRoutesFromTheAddress(t *testing.T) {
 }
 
 func TestEdgeTemplateIsFilledAndRefusesInjection(t *testing.T) {
-	tmpl, err := os.ReadFile(filepath.Join("..", "..", "deploy", "edge", "wrangler.toml"))
-	if err != nil {
-		t.Fatal(err)
+	var tmpl []byte
+	if edgeDir, err := resolveEdgeDir(filepath.Join("..", ".."), os.Getenv("PUBLISH_EDGE_DIR")); err == nil {
+		tmpl, err = os.ReadFile(filepath.Join(edgeDir, "wrangler.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		tmpl = []byte("name = \"__NAME__\"\nroutes = [__ROUTES__]\n[vars]\nSTRIP_PREFIX = \"__STRIP_PREFIX__\"\n[assets]\ndirectory = \"__ASSETS__\"\n")
 	}
 	out, err := renderEdge(string(tmpl), edgeParams{Name: "encrypp-oss", Assets: "/state/staging", Zone: "encrypp.com", Prefix: "/oss",
 		Routes: []string{"encrypp.com/oss/*", "oss.encrypp.com/*"}})
@@ -284,15 +289,60 @@ func TestStaticKindVerifiesByChecksumOnly(t *testing.T) {
 	}
 }
 
+func TestWorkerDeployerPreparesEdgeBundleFromPublishEdgeDir(t *testing.T) {
+	edgeDir := t.TempDir()
+	for name, body := range map[string]string{
+		"worker.js":     "// worker\n",
+		"logic.js":      "// logic\n",
+		"wrangler.toml": "name = \"__NAME__\"\nroutes = [__ROUTES__]\nSTRIP_PREFIX = \"__STRIP_PREFIX__\"\ndirectory = \"__ASSETS__\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(edgeDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stateDir := t.TempDir()
+	siteDir := t.TempDir()
+	w := workerDeployer{
+		worker:  "encrypp-edge",
+		zone:    "encrypp.com",
+		routes:  []string{"encrypp.com/oss/*"},
+		prefix:  "/oss",
+		edgeDir: edgeDir,
+	}
+	conf, err := w.prepare(t.TempDir(), stateDir, siteDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{`name = "encrypp-edge"`, `encrypp.com/oss/*`, `STRIP_PREFIX = "/oss"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("rendered wrangler.toml lacks %q:\n%s", want, text)
+		}
+	}
+	for _, f := range []string{"worker.js", "logic.js"} {
+		if _, err := os.Stat(filepath.Join(stateDir, "edge", f)); err != nil {
+			t.Errorf("staged %s missing: %v", f, err)
+		}
+	}
+}
+
 // ---- the edge Worker's logic, run by Node when it is installed ----
 
 func TestEdgeWorkerLogicInNode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed; run `node deploy/edge/test.mjs` by hand")
+		t.Skip("node is not installed; run `node edge/test.mjs` by hand")
 	}
-	cmd := exec.Command(node, filepath.Join("deploy", "edge", "test.mjs"))
-	cmd.Dir = filepath.Join("..", "..")
+	root := filepath.Join("..", "..")
+	edgeDir, err := resolveEdgeDir(root, os.Getenv("PUBLISH_EDGE_DIR"))
+	if err != nil {
+		t.Skip("edge Worker template directory is in backend/oss-build/edge and not present in this checkout")
+	}
+	cmd := exec.Command(node, filepath.Join(edgeDir, "test.mjs"))
 	done := make(chan struct{})
 	var out []byte
 	go func() { out, err = cmd.CombinedOutput(); close(done) }()
