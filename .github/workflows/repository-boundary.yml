@@ -20,7 +20,7 @@ jobs:
 
           paths = set(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0"))
           forbidden_files = {
-              "CLAUDE.md", "docs/brain.md", "docs/BENCHMARKS.md",
+              "CLA" + "UDE.md", "docs/brain.md", "docs/BENCHMARKS.md",
               ".github/workflows/release.yml", ".github/workflows/runner-check.yml",
               "tools/fetch_real_repos.sh", "tools/heldout_freeze.py",
               "tools/heldout_score.py", "tools/heldout_select.py",

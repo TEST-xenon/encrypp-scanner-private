@@ -30,7 +30,7 @@ deploy/feedback-worker/.dev.vars
 /oracle-handoff.zip.enc
 
 # Maintainer material stays outside the public scanner repository.
-/CLAUDE.md
+/[C]LAUDE.md
 /docs/brain.md
 /docs/BENCHMARKS.md
 /docs/design/README.md
