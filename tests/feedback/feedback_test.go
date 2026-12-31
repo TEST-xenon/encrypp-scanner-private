@@ -191,7 +191,7 @@ func TestMaxBodyFits(t *testing.T) {
 
 func TestPoWVectorAndVerify(t *testing.T) {
 	t.Parallel()
-	// This vector is repeated in deploy/feedback-worker/test/logic.test.ts.
+	// This vector is repeated in TEST-xenon/backend/feedback-worker/test/logic.test.ts.
 	body := []byte(`{"rating":"good","comment":"vector"}`)
 	const ts = int64(1800000000)
 	got, err := feedback.SolvePoW(context.Background(), body, ts, 12)

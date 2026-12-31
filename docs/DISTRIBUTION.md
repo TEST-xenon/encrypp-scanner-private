@@ -2,7 +2,7 @@
 
 How the knowledge data (`data/knowledge/`) reaches users separately from the binary. Code: `internal/datasync` (one of three network-capable packages, alongside `internal/feedback` and the opt-in `internal/desktopbridge`), the maintainer tool `tools/bundle`, the CLI in `internal/commands/data.go`. Design background: `brain.md` section 3 (private).
 
-The live host is `https://oss.encrypp.com` (`deploy/download-host/`, a Cloudflare Pages project, static files); the update URL and the two public keys are in `internal/datasync/config.json`. Nothing in the logic hard-codes a host.
+The live host is `https://oss.encrypp.com` (Cloudflare Pages; authored assets are in `TEST-xenon/frontend/oss-download-host/public/`). The update URL and the two public keys are in `internal/datasync/config.json`. Nothing in the logic hard-codes a host.
 
 ## What users get
 
@@ -112,7 +112,7 @@ last-check                time of the last check attempt
 
 ## What a request contains
 
-One `GET` per file: path only, headers `User-Agent: encrypp-inv`, `Accept: application/json` and the transport's `Accept-Encoding`. No tool version, platform, identifier, cookie, query string or Referer (redirects strip it). https only (plain http only for a loopback host, for local mirrors and tests); redirects only to https, at most five. The host and any network in between still see the client's IP address and the request time; this document does not claim otherwise, and Cloudflare's own retention was **not verified** (docs/brain.md section 5). Users who object use `--offline` and `data import`.
+One `GET` per file: path only, headers `User-Agent: encrypp-inv`, `Accept: application/json` and the transport's `Accept-Encoding`. No tool version, platform, identifier, cookie, query string or Referer (redirects strip it). https only (plain http only for a loopback host, for local mirrors and tests); redirects only to https, at most five. The host and any network in between still see the client's IP address and the request time; this document does not claim otherwise, and Cloudflare's own retention was **not verified**. Users who object use `--offline` and `data import`.
 
 ## Hosting layout (placeholders; unverified details stay here, not in code)
 
@@ -144,7 +144,7 @@ The real signing key is **never in the repository** and never on a networked bui
 
 ## Publishing a release
 
-Two distribution channels use the same manifest/bundle format (`deploy/download-host/`):
+Two distribution channels use the same manifest/bundle format on the download host:
 
 - **`core`**: the public subset exported by `go run ./tools/bundle export-public --tiers tools/bundle/tiers/public.json --out dist/public-knowledge`.
 - **`full`**: the complete knowledge base in `data/knowledge/`.
@@ -156,7 +156,7 @@ To publish a release for a channel (`core` or `full`):
 1. **Validate and export:** run `go run . knowledge check` and `go test ./...`. For `core`, run `bundle export-public`.
 2. **Build and sign offline:** on the offline signing machine, run `bundle build -data <dir> -out dist/<channel> -version <V> -key /secure/primary.pem -summary "..."` (strictly greater `<V>` than the last published release).
 3. **Verify:** run `bundle verify -manifest dist/<channel>/manifest.json -bundle dist/<channel>/knowledge-<V>.json -pub <primary hex> -data <dir>` to confirm signature, hash, and byte-reproducibility.
-4. **Upload:** upload `knowledge-<V>.json` first, then `manifest.json` last, to the channel's static host (`deploy/download-host/README.md`).
+4. **Upload:** upload `knowledge-<V>.json` first, then `manifest.json` last, to the channel's static host (see `TEST-xenon/frontend/oss-download-host/README.md`).
 5. **Rollback:** because client version checks strictly reject older versions (`ErrRollback`), rolling back a published release means publishing a newer version number `<V+1>` built from the previous good data tree (or users running `encrypp-inv data rollback` locally to return to their previous cached version).
 
 ## App updates (the program itself)

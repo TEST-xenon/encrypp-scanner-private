@@ -25,7 +25,7 @@ state one once there is a team to keep it.
   output, or read files the user did not point it at is a vulnerability.
 - The signed data update mechanism (when implemented): signature, rollback,
   expiry and parsing problems.
-- The feedback Worker in `deploy/feedback-worker/` and the `feedback` command:
+- The feedback Worker in `TEST-xenon/backend/feedback-worker/` and the `feedback` command:
   anything that stores or exposes an IP address, leaks reviews, lets someone
   read or delete other people's reviews, or bypasses the abuse limits so that
   they exhaust the quota.

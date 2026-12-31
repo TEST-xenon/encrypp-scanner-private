@@ -69,15 +69,15 @@ Guides: [usage and FAQ](docs/USAGE.md), [privacy](PRIVACY.md), [security](SECURI
 main.go              entry point
 internal/commands/   command line: flags, output, exit codes
 internal/core/       walker, readers, matcher, advisor, exporters, knowledge base
-internal/datasync/   signed data updates      internal/feedback/   opt-in reviews
+internal/datasync/   signed data updates
+internal/feedback/   opt-in reviews
 data/knowledge/      algorithm facts, library bindings, signals, policy rules
 tests/               unit, command and end-to-end tests
 docs/                guides, schemas, decisions
-tools/               test-repository scripts and the data bundle tool
-deploy/              feedback server
+tools/               release source tools and the data bundle tool
 ```
 
-Contributors: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for where things live and [deploy/download-host/README.md](deploy/download-host/README.md) for the download host.
+Contributors: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for scanner internals. Website assets live in `TEST-xenon/frontend/oss-download-host`; release and feedback services live in `TEST-xenon/backend`.
 
 ## Licence
 

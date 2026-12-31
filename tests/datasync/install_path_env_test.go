@@ -11,7 +11,7 @@ import (
 
 // What the installers do about PATH, so that nobody has to open a new terminal.
 // The Windows registry is never touched here (ENCRYP_NO_PATH=1); the PATH change
-// itself was checked by hand, see docs/brain.md.
+// itself was checked by hand.
 
 // install.ps1 run with `iex` inside a window the person already has: it must
 // leave no variables or functions behind, and a failure must print a message

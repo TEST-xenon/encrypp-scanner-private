@@ -28,3 +28,25 @@ deploy/feedback-worker/.dev.vars
 /oracle-handoff/
 /oracle-handoff.zip
 /oracle-handoff.zip.enc
+
+# Maintainer material stays outside the public scanner repository.
+/CLAUD?.md
+/docs/brain.md
+/docs/BENCHMARKS.md
+/docs/design/README.md
+/docs/design/final-ui/INTEGRATION_PROMPT.md
+/docs/design/final-ui/README.md
+/docs/design/final-ui/SHA256SUMS.txt
+/docs/design/final-ui/encrypp-cat.py
+/docs/design/final-ui/reference-fragment.html
+/docs/design/final-ui/reference.html
+/tools/fetch_real_repos.sh
+/tools/heldout_freeze.py
+/tools/heldout_score.py
+/tools/heldout_select.py
+/tools/real_repo_report.py
+/tools/test_heldout_score.py
+/tools/unmodeled_hist.py
+
+# Legacy deployment files have moved to the backend and frontend repositories.
+/deploy/

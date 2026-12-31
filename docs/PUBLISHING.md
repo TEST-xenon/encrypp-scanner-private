@@ -4,12 +4,12 @@ How a release reaches users. The command is `tools/publish`; it runs on the buil
 
 ## Branches and release
 
-Developers work on one branch, `feature`. A pull request merges it into `main` (merge commits only); the tests run there. A tag `vX.Y.Z` on `main` is the release.
+Developers work on feature branches. Pull requests run CI before merging into `main`. A reviewed `vX.Y.Z` tag on `main` is the release trigger for `TEST-xenon/backend/oss-build`; no scanner-hosted runner is required.
 
 ```mermaid
 flowchart LR
   F[feature branch] -->|pull request, tests| M[main]
-  M -->|tag vX.Y.Z| T[release workflow on the build server]
+  M -->|tag vX.Y.Z| T[backend oss-build validates tag]
   T --> P[publish release]
   P -->|everything passed| X[publish export]
   X --> PUB[public repository: one commit and the tag]
@@ -34,7 +34,7 @@ flowchart TD
 
 
 ```
-tag vX.Y.Z (private repo) -> approval -> publish release -> publish export
+tag vX.Y.Z (scanner repository) -> backend validation and build -> publish release -> publish export
 ```
 
 1. **preflight**: the commit is part of the reviewed main branch (`PUBLISH_MAIN_REF`, default `origin/main`), clean tree, HEAD carries the tag, signing key present, the address in `internal/datasync/config.json` is the address being published to, the version is higher than the live one.
@@ -49,7 +49,7 @@ tag vX.Y.Z (private repo) -> approval -> publish release -> publish export
 
 A Pages deployment replaces the whole site, so the server keeps a copy of what is live (`<state>/site`) and a release only changes the files it owns. Seed that copy once with `publish adopt -from <folder>`.
 
-The authored `oss.encrypp.com` page and media now live in the separate `frontend/oss-download-host/public/` repository. `publish` reads that checkout from `../frontend/oss-download-host/public` by default, relative to the scanner repository, or from `PUBLISH_FRONTEND_DIR` when set. The release runner must have this checkout before `publish release`, `publish data`, or `publish static`; a missing asset fails the stage instead of silently retaining an old page. The release archives and signed data remain built by the scanner repository.
+The authored `oss.encrypp.com` page and media now live in the separate `frontend/oss-download-host/public/` repository. `publish` reads that checkout from `../frontend/oss-download-host/public` by default, relative to the scanner repository, or from `PUBLISH_FRONTEND_DIR` when set. The backend builder and publisher must have this checkout before `publish release`, `publish data`, or `publish static`; a missing asset fails the stage instead of silently retaining an old page. The release archives and signed data remain built by the scanner repository.
 
 ## Commands
 
@@ -82,11 +82,11 @@ The authored `oss.encrypp.com` page and media now live in the separate `frontend
 
 No secret is ever a flag or a file in the repository. The webhook addresses go to `curl` on stdin and are never logged.
 
-Every `release`, `data`, `rollback` and `export` run, successful or not, leaves a record in `<state>/runs/` (command, version, commit, start, duration, result, first line of the error). Discord gets a message when a release starts and when it ends (with the time taken), warnings when a signed file is close to expiring, and a summary of the last runs every Monday; see `deploy/build-server/README.md`.
+Every `release`, `data`, `rollback` and `export` run, successful or not, leaves a record in `<state>/runs/` (command, version, commit, start, duration, result, first line of the error). Discord gets a message when a release starts and when it ends (with the time taken), warnings when a signed file is close to expiring, and a summary of the last runs every Monday; see `TEST-xenon/backend/oss-build/README.md`.
 
 ## What `export` leaves out
 
-`.publish-exclude` lists the paths that stay private and the words that must appear nowhere in the public tree; the export stops if one is found, and also if it sees a `.pem` file or a `.env` file. The file itself and the self-hosted-runner workflow are never exported.
+`.publish-exclude` lists the paths that stay private and the words that must appear nowhere in the public tree; the export stops if one is found, and also if it sees a `.pem` file or a `.env` file. The file itself and backend infrastructure are never exported. The test scanner repository is public, so maintainer-only files must also be absent from Git tracking.
 
 ## Modular design
 
@@ -94,8 +94,8 @@ Everything that can change is behind one small seam. Adding one means one file a
 
 ```mermaid
 flowchart LR
-  subgraph host["build host: any runner with the label"]
-    W[release workflow] --> K{release kind}
+  subgraph host["backend release containers"]
+    W[backend publisher] --> K{release kind}
     K -->|app| A[tools/release: archives, release.json]
     K -->|data| D[tools/bundle: signed data]
     K -->|static| S[folder + SHA256SUMS]
@@ -105,7 +105,7 @@ flowchart LR
     V --> DP{deployer}
   end
   DP -->|pages| P[Cloudflare Pages]
-  DP -->|worker| WK[Worker with static assets, deploy/edge]
+  DP -->|worker| WK[Worker with static assets, backend oss-build edge]
   DP -->|dir| F[a folder or web root]
   DP --> L[live check] --> U[update test] --> R[rollback copy] --> N[Discord] --> X[export to the public repository, last]
 ```
@@ -114,10 +114,10 @@ flowchart LR
 |---|---|---|---|
 | Release kind (what a release is) | `app`, `data`, `static` | a kind is: build into the staging folder, verify that folder, check it live; add a command in the style of `static.go` | `tools/publish/site.go`, `static.go` |
 | Deployer (where files go) | `pages` | set `PUBLISH_DEPLOYER`; new host = a type with `name`, `check`, `deploy` | `tools/publish/deploy.go` |
-| Build host | the Oracle/Docker container | register a runner with a new label, set the variable `BUILD_RUNNER`; the handoff package stays valid | `.github/workflows`, `deploy/build-server` |
+| Build host | backend `oss-build` containers | configure the GitHub webhook, queue, builder, signer and publisher independently | `TEST-xenon/backend/oss-build` |
 | Notifier | Discord via `curl` | the `notify` function is the only sender | `tools/publish/notify.go` |
 | Store (rollback copy) | folders under `PUBLISH_STATE` | `snapshots`, `copyTree` | `tools/publish/site.go` |
-| Exporter (public repository) | git over SSH deploy key | the `export` command, run after the release in the workflow | `tools/publish/export.go` |
+| Exporter (public repository) | git over SSH deploy key | the `export` command, run by the backend publisher after release | `tools/publish/export.go` |
 
 **The contracts** (what must stay true when something is swapped):
 1. *File layout.* The site is a folder: `release.json`, `SHA256SUMS`, `install.sh`, `install.ps1`, the archives, `data/manifest.json` and `data/knowledge-*.json`, plus any `static` folders. Nothing else needs to know where the folder is hosted.
@@ -132,7 +132,7 @@ flowchart LR
 | `worker` | `PUBLISH_WORKER_NAME` (default: the project), `PUBLISH_ZONE`, optional `PUBLISH_WORKER_ROUTES` (comma separated; default derived from the address, for `https://encrypp.com/oss`: `encrypp.com/oss/*`), optional `PUBLISH_WORKER_STRIP_PREFIX` (default: the path of the address) | Account, Workers Scripts: Edit; Zone (only the one zone), Workers Routes: Edit |
 | `dir` | `PUBLISH_DEPLOY_DIR` | none (a local folder) |
 
-The `worker` deployer fills `deploy/edge/wrangler.toml` and runs `wrangler deploy`. The Worker serves a file when the site has it and passes every other request on to the website, so `encrypp.com/oss` (the page) keeps working while `encrypp.com/oss/release.json` is a file. Test it first on a spare name and a spare route; it has not been deployed yet. Run `node deploy/edge/test.mjs` for its routing and cache rules. While `oss.encrypp.com` is still a Pages custom domain, a route on it passes unknown paths to Pages; once Pages is retired, serve that host from the Worker as a custom domain instead.
+The `worker` deployer fills the edge template from `PUBLISH_EDGE_DIR` (packaged as `/app/edge` in the backend builder and publisher images) and runs `wrangler deploy`. The Worker serves a file when the site has it and passes every other request on to the website, so `encrypp.com/oss` (the page) keeps working while `encrypp.com/oss/release.json` is a file. Test it first on a spare name and a spare route; it has not been deployed yet. Run `node backend/oss-build/edge/test.mjs` from the workspace root for its routing and cache rules. While `oss.encrypp.com` is still a Pages custom domain, a route on it passes unknown paths to Pages; once Pages is retired, serve that host from the Worker as a custom domain instead.
 
 **Static kind.** `publish static -into docs -from ./folder -version 2027.1 -summary "..."` copies the folder to `<address>/docs/`, writes `SHA256SUMS` if the folder has none, refuses unlisted, missing, changed or empty files, deploys with the same steps as a release and downloads every file from the public address to compare. Names are plain (`A-Za-z0-9._-`), files are 1 byte to 128 MiB. It is always signed (`SHA256SUMS.sig`): like every `publish` command it needs `ENCRYP_SIGNING_KEY` (the commit checks stop without it), and the live check downloads the signature too.
 
@@ -177,37 +177,14 @@ Apps built before 0.6.0 have the old workers.dev address baked in and will look 
 
 ## Rehearsal
 
-`deploy/build-server/` is a stand-in for the real server: Docker, throwaway keys, a preview Pages project, a test Discord channel, no published ports.
+The isolated rehearsal lives in `TEST-xenon/backend/oss-build/rehearsal/`. It uses fake GitHub and Discord services, a local Pages directory, a local bare public repository and throwaway signing keys. It must not contact production endpoints. The backend README gives the commands and expected states.
 
-## One-time settings in the private repository
+## GitHub and backend handoff
 
-These live in GitHub, not in the code.
+The scanner repository contains the Go scanner and the source tools used to build a tagged release. It does not contain website assets, the feedback Worker, the edge Worker template, or the old self-hosted build runner. The backend repository owns `oss-build/edge`, `feedback-worker`, the release services and their deployment configuration. The frontend repository owns `oss-download-host/public` and its Wrangler configuration.
 
-1. **Branch protection on `main`**: require a pull request, one approval and passing tests; allow no force-push and no deletion.
-2. **Environment `release`** (Settings, Environments): add the people who may approve a release as required reviewers, and under "Deployment branches and tags" allow only `main` and the tag pattern `v*`.
-3. **Actions** (Settings, Actions, General): do not run workflows from outside collaborators' pull requests.
-4. **Runner**: register the build server's runner in this repository only, with the label `encrypp-build`. To move builds to another host, register a runner there with a new label and set the repository variable `BUILD_RUNNER` to it (Settings, Secrets and variables, Actions, Variables); without the variable the label is `encrypp-build`.
-5. Developers work on feature branches (`feature/...`). Nothing runs on the build server for them; the normal tests run on GitHub's machines. A merge to `main` runs tests only; a tag on `main` is the release.
+A feature branch and pull request run scanner CI. After merge, a release tag on `main` causes the backend gateway to request validation; the backend checks the tag against GitHub independently, then runs the builder, signer and publisher. The publisher exports the public scanner tree only after a successful release. A normal merge without a release tag does not deploy a release.
 
-## Handing the build server to an operator
+The builder and publisher images include the edge template at `/app/edge` and set `PUBLISH_EDGE_DIR=/app/edge`. The release environment must also provide the authored frontend assets with `PUBLISH_FRONTEND_DIR`. The scanner publisher fails if required assets or the edge template are missing. A standalone tagged scanner checkout cannot deploy the edge Worker without an externally supplied `PUBLISH_EDGE_DIR`.
 
-The server (`deploy/build-server`) can be run by someone else on an Oracle machine. The owner prepares a folder with everything, including the secrets, and the operator runs one script.
-
-```mermaid
-flowchart TD
-  O1[Owner: stop the old container and delete the old runner on GitHub] --> O2[Owner: send the encrypted zip, password by another route]
-  O2 --> O3[Operator: unzip, then asks for a runner token]
-  O3 --> O4[Owner: makes a fresh runner token and sends it]
-  O4 --> O5[Operator: saves it in secrets/runner_token and runs bash setup.sh]
-  O5 --> O6[Owner: checks the runner is online on GitHub]
-  O6 --> O7[Owner: pushes a test tag and watches Discord]
-```
-
-**Owner steps**
-1. Prepare the folder `oracle-handoff/` in the repository root (it is git-ignored, it holds secrets): `GUIDE.md`, `setup.sh`, `bin/` (the publishing program for Intel and ARM, built with `GOOS=linux CGO_ENABLED=0 go build ./tools/publish`), and `build-server/` with the compose file without the source mount, `.env` and `secrets/`.
-2. Leave `signing_backup.pem` empty. The backup key stays offline with the owner.
-3. Stop the old container (`docker compose down`, never `-v`) and delete the old runner in GitHub: Settings, Actions, Runners.
-4. Zip the folder and encrypt it: `openssl enc -aes-256-cbc -pbkdf2 -salt -in oracle-handoff.zip -out oracle-handoff.zip.enc`. Send the password by another route.
-5. When the operator is ready, make a runner token: `gh api -X POST repos/encrypp/encryppScannerPrivate/actions/runners/registration-token --jq .token` (valid one hour, works once) and send it.
-6. After `setup.sh` finishes, check the runner is online at https://github.com/encrypp/encryppScannerPrivate/settings/actions/runners and push a test tag.
-7. If the operator leaves or the machine is lost: delete the Cloudflare token and the deploy key, and rotate the signing key (see `DISTRIBUTION.md`, "Rotation and compromise").
+Configure secrets only through the backend's untracked secret files or host secret manager. Do not copy them into the scanner or frontend repositories. See `TEST-xenon/backend/oss-build/README.md` for the Compose entry point, environment example, webhook verification, rehearsal, and release-state recovery.
