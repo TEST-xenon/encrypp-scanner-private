@@ -260,12 +260,12 @@ func TestRunDeclinedReportIsNotUploaded(t *testing.T) {
 func TestRunGitHubOnlyNoFoldersAndCommitCleanup(t *testing.T) {
 	// Requiring folders when AcceptGitHub is false stays intact.
 	errNoFolder := Run(context.Background(), Config{
-		ServerURL:      "https://encrypp.com",
-		PairCode:       "PAIR-ONLY",
-		ShareResults:   true,
-		AcceptGitHub:   false,
-		Scanner:        func(context.Context, string) ([]byte, error) { return nil, nil },
-		Approve:        func(context.Context, Job, ResultPayload) bool { return true },
+		ServerURL:    "https://encrypp.com",
+		PairCode:     "PAIR-ONLY",
+		ShareResults: true,
+		AcceptGitHub: false,
+		Scanner:      func(context.Context, string) ([]byte, error) { return nil, nil },
+		Approve:      func(context.Context, Job, ResultPayload) bool { return true },
 	}, io.Discard)
 	if errNoFolder == nil || !strings.Contains(errNoFolder.Error(), "--folder") {
 		t.Fatalf("expected missing folder error, got %v", errNoFolder)
@@ -373,12 +373,12 @@ func TestRunGitHubInvalidTargetAndCanceledConflict(t *testing.T) {
 	defer cancel()
 
 	var (
-		mu             sync.Mutex
-		failedReasons  []string
-		serveStep      int
-		conflictDone   bool
-		clonesDir      = t.TempDir()
-		realCloner     = gitscan.New(clonesDir)
+		mu            sync.Mutex
+		failedReasons []string
+		serveStep     int
+		conflictDone  bool
+		clonesDir     = t.TempDir()
+		realCloner    = gitscan.New(clonesDir)
 	)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
