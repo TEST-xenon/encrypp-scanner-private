@@ -57,8 +57,41 @@ type Clone struct {
 	// Dir is the folder to scan.
 	Dir string
 
-	root   string // the folder that holds Dir and is removed as a whole
-	clones string
+	root    string // the folder that holds Dir and is removed as a whole
+	clones  string
+	gitPath string
+}
+
+// HeadCommit returns the 40-character lowercase hex SHA of the cloned HEAD.
+func (cl *Clone) HeadCommit(ctx context.Context) (string, error) {
+	if cl == nil || cl.Dir == "" {
+		return "", errors.New("clone directory is missing")
+	}
+	git := cl.gitPath
+	if git == "" {
+		g, err := exec.LookPath("git")
+		if err != nil {
+			return "", err
+		}
+		git = g
+	}
+	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	out, err := runGit(cctx, git, cl.Dir, baseEnv(false), "", []string{"-c", "core.hooksPath=", "rev-parse", "--verify", "HEAD"})
+	if err != nil || out.Code != 0 {
+		return "", errors.New("could not read checked-out commit hash")
+	}
+	sha := strings.ToLower(strings.TrimSpace(out.Stdout))
+	if len(sha) != 40 {
+		return "", errors.New("unexpected commit hash length")
+	}
+	for i := 0; i < len(sha); i++ {
+		b := sha[i]
+		if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) {
+			return "", errors.New("unexpected commit hash format")
+		}
+	}
+	return sha, nil
 }
 
 // Fetch validates the link, checks that the repository can be reached (using
@@ -332,7 +365,7 @@ func (c *Cloner) clone(ctx context.Context, git string, repo Repo, auth *Auth) (
 	if st, e := os.Stat(j.src); e != nil || !st.IsDir() {
 		return fail(&Error{Kind: KindFailed, Msg: "Git finished but the copy is missing."})
 	}
-	return &Clone{Repo: repo, Dir: j.src, root: j.root, clones: c.ClonesDir}, nil
+	return &Clone{Repo: repo, Dir: j.src, root: j.root, clones: c.ClonesDir, gitPath: git}, nil
 }
 
 var errTooLarge = errors.New("clone too large")

@@ -13,6 +13,10 @@ import (
 )
 
 const (
+	// JobTypeFolder represents a local configured-folder scan job.
+	JobTypeFolder = "folder"
+	// JobTypeGitHub represents a canonical GitHub repository scan job.
+	JobTypeGitHub = "github"
 	// MaxFindings caps the number of findings uploaded per scan job.
 	MaxFindings = 200
 	// MaxCoverage caps the number of coverage entries uploaded per scan job.
@@ -23,22 +27,39 @@ const (
 	MaxPayloadBytes = 512 << 10
 	// MaxScanOutputBytes caps stdout captured from the in-process scan command.
 	MaxScanOutputBytes = 16 << 20
+	commitSHALen       = 40
 )
 
-// Job represents a scan job returned by GET /desktop/jobs.
+// Job represents a typed scan job returned by GET /desktop/jobs.
 type Job struct {
 	ScanID   string `json:"scan_id"`
-	FolderID string `json:"folder_id"`
+	JobType  string `json:"job_type,omitempty"`
+	FolderID string `json:"folder_id,omitempty"`
+	Target   string `json:"target,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+}
+
+// Type returns the normalized job type (defaulting legacy jobs to JobTypeFolder).
+func (j Job) Type() string {
+	switch strings.ToLower(strings.TrimSpace(j.JobType)) {
+	case "", JobTypeFolder:
+		return JobTypeFolder
+	case JobTypeGitHub:
+		return JobTypeGitHub
+	default:
+		return strings.TrimSpace(j.JobType)
+	}
 }
 
 // Summary holds aggregate technical counts for a completed scan job.
 type Summary struct {
-	TotalFindings          int  `json:"total_findings"`
-	WeakCount              int  `json:"weak_count"`
-	QuantumVulnerableCount int  `json:"quantum_vulnerable_count"`
-	CoverageGaps           int  `json:"coverage_gaps"`
-	FindingsTruncated      bool `json:"findings_truncated,omitempty"`
-	CoverageTruncated      bool `json:"coverage_truncated,omitempty"`
+	TotalFindings          int    `json:"total_findings"`
+	WeakCount              int    `json:"weak_count"`
+	QuantumVulnerableCount int    `json:"quantum_vulnerable_count"`
+	CoverageGaps           int    `json:"coverage_gaps"`
+	FindingsTruncated      bool   `json:"findings_truncated,omitempty"`
+	CoverageTruncated      bool   `json:"coverage_truncated,omitempty"`
+	ScannerVersion         string `json:"scanner_version,omitempty"`
 }
 
 // Finding is a bounded, sanitized finding without source code bytes.
@@ -63,6 +84,7 @@ type ResultPayload struct {
 	Summary  Summary         `json:"summary"`
 	Findings []Finding       `json:"findings"`
 	Coverage CoverageSummary `json:"coverage"`
+	Commit   string          `json:"commit,omitempty"`
 }
 
 // rawScanReport mirrors the relevant subset of encryp-inv/findings/v1 JSON output.
@@ -185,6 +207,21 @@ func sanitizeRelPath(p string) string {
 		cleaned = cleaned[:MaxFieldLen]
 	}
 	return cleaned
+}
+
+// ValidateCommitSHA returns the normalized 40-char lowercase hex SHA, or "" if invalid.
+func ValidateCommitSHA(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) != commitSHALen {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) {
+			return ""
+		}
+	}
+	return s
 }
 
 func sanitizeField(s string, maxLen int) string {
