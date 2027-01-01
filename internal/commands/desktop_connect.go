@@ -7,26 +7,30 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"encrypinv/internal/desktopbridge"
 )
 
-const desktopConnectUsage = `Usage: encrypp-inv desktop-connect --pair-code <code> --folder ID=PATH [--folder ID=PATH ...] --share-results [flags]
+const desktopConnectUsage = `Usage: encrypp-inv desktop-connect --pair-code <code> [--folder ID=PATH ...] [--accept-github] --share-results [flags]
 
-Pair this desktop scanner with the hosted Encryp server, register folder IDs
-(without uploading local paths or source code bytes), poll for scan jobs, run
-the local scanner in-process, then preview and approve each bounded result.
+Pair this local scanner with the hosted Encrypp server over outbound HTTPS, run
+folder and/or authorized GitHub repository jobs locally without executing
+scanned code, then preview and explicitly approve each bounded result.
 Requires an interactive terminal for per-scan approval.
 
 Flags:
-  --pair-code <code>     one-time pairing code from the hosted server (required)
-  --folder ID=PATH       repeatable folder mapping (required)
-  --share-results        required consent flag to upload bounded sanitized results
-  --server <url>         hosted server origin (default https://encrypp.com)
-  --allow-localhost      allow http://localhost for local development only
-  --poll-interval <dur>  job poll interval (default 5s)`
+  --pair-code <code>         one-time pairing code from the hosted server (required)
+  --folder ID=PATH           repeatable folder mapping (required unless --accept-github)
+  --accept-github            accept GitHub repository jobs using local Git credentials
+  --share-results            required consent flag to upload bounded sanitized results
+  --server <url>             hosted server origin (default https://encrypp.com)
+  --allow-localhost          allow http://localhost for local development only
+  --poll-interval <dur>      active job poll interval after activity (default 3s)
+  --max-idle-interval <dur>  max jittered poll interval when idle (default 45s)`
 
 type folderFlags []string
 
@@ -46,15 +50,19 @@ func desktopConnectCommand() Command {
 			var pairCode string
 			var serverURL string
 			var allowLocalhost bool
+			var acceptGitHub bool
 			var shareResults bool
 			var pollInterval time.Duration
+			var maxIdleInterval time.Duration
 			var folders folderFlags
 
 			fs.StringVar(&pairCode, "pair-code", "", "one-time pairing code")
 			fs.StringVar(&serverURL, "server", desktopbridge.DefaultServerURL, "hosted server origin")
 			fs.BoolVar(&allowLocalhost, "allow-localhost", false, "allow http://localhost for development")
+			fs.BoolVar(&acceptGitHub, "accept-github", false, "accept GitHub repository jobs")
 			fs.BoolVar(&shareResults, "share-results", false, "allow uploading bounded sanitized results")
-			fs.DurationVar(&pollInterval, "poll-interval", 5*time.Second, "poll interval")
+			fs.DurationVar(&pollInterval, "poll-interval", desktopbridge.DefaultActivePollInterval, "active poll interval")
+			fs.DurationVar(&maxIdleInterval, "max-idle-interval", desktopbridge.DefaultMaxIdleInterval, "max idle poll interval")
 			fs.Var(&folders, "folder", "repeatable folder ID=PATH mapping")
 
 			pos, err := parse(fs, args, desktopConnectUsage, env.Stdout)
@@ -64,8 +72,23 @@ func desktopConnectCommand() Command {
 			if len(pos) > 0 {
 				return usageErrorf("desktop-connect does not accept positional arguments")
 			}
+			if !acceptGitHub && len(folders) == 0 {
+				return usageErrorf("desktop-connect needs --folder ID=PATH or --accept-github")
+			}
 			if !env.StdinTTY || !env.StderrTTY {
 				return usageErrorf("desktop-connect needs an interactive terminal to preview and approve each scan report")
+			}
+
+			appDir := ""
+			if env.Getenv != nil {
+				appDir = env.Getenv("ENCRYP_HOME")
+			}
+			if appDir == "" {
+				if base, berr := os.UserConfigDir(); berr == nil {
+					appDir = filepath.Join(base, "encryp")
+				} else {
+					appDir = filepath.Join(os.TempDir(), "encryp")
+				}
 			}
 
 			scanner := func(callCtx context.Context, folderPath string) ([]byte, error) {
@@ -91,19 +114,23 @@ func desktopConnectCommand() Command {
 			}
 
 			cfg := desktopbridge.Config{
-				ServerURL:      serverURL,
-				AllowLocalhost: allowLocalhost,
-				PairCode:       pairCode,
-				FolderSpecs:    folders,
-				ShareResults:   shareResults,
-				PollInterval:   pollInterval,
-				Scanner:        scanner,
+				ServerURL:       serverURL,
+				AllowLocalhost:  allowLocalhost,
+				PairCode:        pairCode,
+				FolderSpecs:     folders,
+				AcceptGitHub:    acceptGitHub,
+				ScannerVersion:  env.Version,
+				ClonesDir:       filepath.Join(appDir, "clones"),
+				ShareResults:    shareResults,
+				PollInterval:    pollInterval,
+				MaxIdleInterval: maxIdleInterval,
+				Scanner:         scanner,
 				Approve: func(_ context.Context, job desktopbridge.Job, payload desktopbridge.ResultPayload) bool {
 					preview, err := json.MarshalIndent(payload, "", "  ")
 					if err != nil {
 						return false
 					}
-					fmt.Fprintf(env.Stderr, "\nScan %s: exact reduced result to send to Encrypp:\n%s\nUpload this result? [y/N] ", job.ScanID, preview)
+					fmt.Fprintf(env.Stderr, "\nScan %s (%s): exact reduced result to send to Encrypp:\n%s\nUpload this result? [y/N] ", job.ScanID, job.Type(), preview)
 					answer, err := bufio.NewReader(env.Stdin).ReadString('\n')
 					return err == nil && strings.EqualFold(strings.TrimSpace(answer), "y")
 				},

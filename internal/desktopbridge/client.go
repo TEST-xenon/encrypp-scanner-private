@@ -134,22 +134,44 @@ func (c *Client) DeviceID() string {
 }
 
 type pairClaimRequest struct {
-	PairCode string `json:"pair_code"`
+	PairCode     string `json:"pair_code"`
+	AcceptGitHub bool   `json:"accept_github,omitempty"`
+	Label        string `json:"label,omitempty"`
+}
+
+// PairOptions configures scanner capability advertisement during pairing.
+type PairOptions struct {
+	AcceptGitHub bool
+	Label        string
 }
 
 type pairClaimResponse struct {
-	DeviceToken string `json:"device_token"`
-	DeviceID    string `json:"device_id"`
+	DeviceToken  string `json:"device_token"`
+	DeviceID     string `json:"device_id"`
+	AcceptGitHub bool   `json:"accept_github"`
 }
+
+// ErrJobNotActive indicates the server rejected completion because the job was canceled or already terminal.
+var ErrJobNotActive = errors.New("job is no longer active on the server")
 
 // PairClaim exchanges a pair code for an in-memory device token and device ID.
 func (c *Client) PairClaim(ctx context.Context, pairCode string) error {
+	return c.PairClaimWithOptions(ctx, pairCode, PairOptions{})
+}
+
+// PairClaimWithOptions exchanges a pair code while declaring scanner capabilities.
+func (c *Client) PairClaimWithOptions(ctx context.Context, pairCode string, opts PairOptions) error {
 	pairCode = strings.TrimSpace(pairCode)
 	if pairCode == "" {
 		return errors.New("pair code is required")
 	}
 	var resp pairClaimResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/desktop/pair/claim", pairClaimRequest{PairCode: pairCode}, &resp, false); err != nil {
+	req := pairClaimRequest{
+		PairCode:     pairCode,
+		AcceptGitHub: opts.AcceptGitHub,
+		Label:        sanitizeField(opts.Label, 64),
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/desktop/pair/claim", req, &resp, false); err != nil {
 		return fmt.Errorf("pair claim: %s", strings.ReplaceAll(err.Error(), pairCode, "[REDACTED]"))
 	}
 	if strings.TrimSpace(resp.DeviceToken) == "" {
@@ -210,7 +232,8 @@ func (c *Client) FailJob(ctx context.Context, scanID, reason string) error {
 		return errors.New("scan_id is required")
 	}
 	switch reason {
-	case "scanner_failed", "sharing_declined", "folder_unavailable", "scan_timed_out":
+	case "scanner_failed", "sharing_declined", "folder_unavailable", "scan_timed_out",
+		"github_clone_failed", "github_auth_required", "github_repo_unavailable", "job_canceled", "unsupported_job_type":
 	default:
 		return errors.New("invalid failure reason")
 	}
@@ -253,6 +276,9 @@ func (c *Client) doJSON(ctx context.Context, method, endpoint string, reqBody an
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
 		return c.redactErr(err)
+	}
+	if resp.StatusCode == http.StatusConflict {
+		return fmt.Errorf("%w: HTTP %d", ErrJobNotActive, resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := strings.TrimSpace(string(body))
